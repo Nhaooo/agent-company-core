@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -252,7 +252,34 @@ class SQLiteStore:
         )
         return event
 
-    def events(self, mission_id: UUID) -> list[MissionEvent]:
+    def events(
+        self,
+        mission_id: UUID,
+        *,
+        event_types: Sequence[str] | None = None,
+        after_sequence: int = 0,
+        limit: int | None = None,
+    ) -> list[MissionEvent]:
+        """Read events in sequence order, optionally resuming after a previous event."""
+        if after_sequence < 0:
+            raise ValueError("after_sequence must be non-negative")
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be positive")
+
+        query = "SELECT * FROM mission_events WHERE mission_id = ? AND sequence > ?"
+        params: list[str | int] = [str(mission_id), after_sequence]
+        if event_types is not None:
+            kinds = [event_types] if isinstance(event_types, str) else event_types
+            if not kinds:
+                return []
+            placeholders = ", ".join("?" for _ in kinds)
+            query += f" AND event_type IN ({placeholders})"
+            params.extend(kinds)
+        query += " ORDER BY sequence"
+        if limit is not None:
+            query += " LIMIT ?"
+            params.append(limit)
+
         with self._connection() as db:
             return [
                 MissionEvent(
@@ -263,10 +290,7 @@ class SQLiteStore:
                     sequence=row["sequence"],
                     created_at=datetime.fromisoformat(row["created_at"]),
                 )
-                for row in db.execute(
-                    "SELECT * FROM mission_events WHERE mission_id = ? ORDER BY sequence",
-                    (str(mission_id),),
-                )
+                for row in db.execute(query, params)
             ]
 
     def save_approval(self, request: Any) -> None:
