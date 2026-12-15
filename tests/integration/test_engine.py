@@ -39,3 +39,40 @@ async def test_stop_prevents_new_model_work(tmp_path: Path) -> None:
     result = await engine.run_mission(mission.id)
     assert result.status is MissionStatus.STOPPED
     assert not model.requests
+
+
+@pytest.mark.asyncio
+async def test_scripted_approval_and_fallback(tmp_path: Path) -> None:
+    primary = FakeModel(script=["approval", "failure"])
+    fallback = FakeModel("recovered", script=["success"])
+    engine = MissionEngine(
+        store=SQLiteStore(tmp_path / "missions.db"),
+        providers={"fast": primary, "reasoning": fallback},
+    )
+
+    first = engine.create_mission(MissionCreate(title="Review", objective="First step"))
+    result = await engine.run_mission(first.id)
+    assert result.status is MissionStatus.WAITING_APPROVAL
+    assert len(engine.store.list_approvals(first.id)) == 1
+    assert not fallback.requests
+
+    second = engine.create_mission(MissionCreate(title="Retry", objective="Second step"))
+    result = await engine.run_mission(second.id)
+    assert result.status is MissionStatus.COMPLETED
+    assert result.summary == "recovered"
+    assert len(fallback.requests) == 1
+
+
+@pytest.mark.asyncio
+async def test_stop_does_not_consume_scripted_step(tmp_path: Path) -> None:
+    model = FakeModel(script=["approval"])
+    engine = MissionEngine(store=SQLiteStore(tmp_path / "missions.db"), providers={"fast": model})
+    mission = engine.create_mission(MissionCreate(title="Stop", objective="Pending work"))
+    engine.request_stop()
+    assert (await engine.run_mission(mission.id)).status is MissionStatus.STOPPED
+    assert not model.requests
+
+    engine.clear_stop()
+    # STOP is terminal for the original mission. A new one still gets step one.
+    next_mission = engine.create_mission(MissionCreate(title="Next", objective="Review work"))
+    assert (await engine.run_mission(next_mission.id)).status is MissionStatus.WAITING_APPROVAL
