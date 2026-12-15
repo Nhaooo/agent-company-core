@@ -189,3 +189,23 @@ async def test_stop_prevents_anthropic_request(tmp_path: Path) -> None:
 
     assert result.status.value == "stopped"
     assert messages.calls == []
+
+
+@pytest.mark.asyncio
+async def test_fake_model_replays_decisions_in_order_then_fails_closed() -> None:
+    from agent_company_core.models import ModelProviderError
+
+    model = FakeModel(script=["success", "approval", "failure", "malformed"])
+    request = ModelRequest(prompt="private fixture", response_schema=AgentDecision)
+    first = await model.complete(request)
+    second = await model.complete(request)
+    assert first.structured.action is DecisionAction.RESPOND
+    assert second.structured.action is DecisionAction.REQUEST_APPROVAL
+    with pytest.raises(ModelProviderError, match="scripted failure") as failure:
+        await model.complete(request)
+    assert request.prompt not in str(failure.value)
+    with pytest.raises(ModelProviderError, match="malformed"):
+        await model.complete(request)
+    with pytest.raises(ModelProviderError, match="exhausted"):
+        await model.complete(request)
+    assert model.requests == [request] * 5
