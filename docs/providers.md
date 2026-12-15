@@ -16,3 +16,25 @@ adapter is constructed, so offline core tests do not need provider accounts.
 Live provider calls are opt-in and are not required by CI. Model IDs are
 application configuration. Providers can retire or rename models; check their
 current catalogs before deploying.
+
+## Offline scenarios
+
+`FakeModel("done")` keeps repeating the same successful completion. Pass a
+script to consume one step per call. For example, configure the engine with
+the following providers and run two separate missions on the fast route.
+
+```python
+from agent_company_core.models import FakeModel
+
+providers = {
+    "fast": FakeModel(script=["approval", "failure"]),
+    "reasoning": FakeModel("recovered", script=["success"]),
+}
+```
+
+The first mission requests approval. The second reaches the fallback after
+a controlled provider failure. Use `"malformed"` to raise a
+`ProviderResponseError`. Exhausting a script raises `ModelProviderError`.
+A STOP requested before the call leaves the next step unused. Scripts
+never interpret the prompt. The fake keeps requests in memory for assertions,
+so use synthetic prompts and responses.

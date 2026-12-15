@@ -3,7 +3,7 @@
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 
 class ModelProviderError(RuntimeError):
@@ -103,20 +103,43 @@ class EmbeddingProvider(Protocol):
         """Return an embedding for text."""
 
 
+FakeStep = Literal["success", "approval", "failure", "malformed"]
+
+
 class FakeModel:
     """Deterministic model for tests and the reference application."""
 
     name = "fake"
 
-    def __init__(self, response: str = "Acknowledged.") -> None:
+    def __init__(
+        self, response: str = "Acknowledged.", *, script: Sequence[FakeStep] | None = None
+    ) -> None:
+        """Consume one scripted step per call, or repeat the default response indefinitely."""
+        self._script = iter(tuple(script)) if script is not None else None
         self.response = response
         self.requests: list[ModelRequest] = []
 
     async def complete(self, request: ModelRequest) -> ModelResponse:
         self.requests.append(request)
+        step = next(self._script, None) if self._script is not None else "success"
+        if step is None:
+            raise ModelProviderError("fake model script exhausted")
+        if step == "failure":
+            raise ModelProviderError("fake model scripted failure")
+        if step == "malformed":
+            raise ProviderResponseError("fake model malformed response")
+        if step not in ("success", "approval"):
+            raise ProviderConfigurationError("unknown fake model scenario")
+
         structured = None
         schema = request.response_schema
-        if schema is not None and hasattr(schema, "model_validate"):
+        if step == "approval":
+            if schema is None or not hasattr(schema, "model_validate"):
+                raise ProviderConfigurationError("approval requires a decision schema")
+            structured = schema.model_validate(
+                {"action": "request_approval", "rationale": "fake approval request"}
+            )
+        elif schema is not None and hasattr(schema, "model_validate"):
             structured = schema.model_validate(
                 {
                     "action": "respond",
