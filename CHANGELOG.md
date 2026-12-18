@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `SQLiteMemoryStore.search` now ranks literal substring matches before applying
+  the limit. Queries match `%` and `_` literally. See the migration note in
+  `docs/concepts/memory.md`.
+
 ## 0.2.0 - 2026-09-16
 
 ### Added
