@@ -16,6 +16,7 @@ and provider-shaped examples inject mock clients by default.
 | `local_ollama/` | local zero-paid-API path | core package; Ollama only for live |
 | `fastapi_integration/` | reference HTTP app | `agent-company-core[app]` |
 | `research_team/` | planner/researcher/reviewer missions | core package |
+| `async_sqlite/` | non-blocking executor-backed SQLite facade | core package |
 
 Run an example from the repository root with `python examples/.../main.py`.
 Each directory README describes expected behavior and live prerequisites.
