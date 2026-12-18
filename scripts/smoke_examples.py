@@ -18,6 +18,7 @@ EXAMPLES = (
     "examples/local_ollama/main.py",
     "examples/fastapi_integration/main.py",
     "examples/research_team/main.py",
+    "examples/async_sqlite/main.py",
 )
 
 
