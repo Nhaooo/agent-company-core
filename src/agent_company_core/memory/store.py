@@ -22,14 +22,30 @@ class MemoryItem:
 
 
 class MemoryStore:
+    """Replaceable memory backend used by ``MissionEngine``.
+
+    This is the extension point for alternative retrieval, such as embedding or
+    remote backends. Keep their dependencies optional and inject the instance
+    with ``MissionEngine(memory=...)``.
+    """
+
     def remember(self, item: MemoryItem) -> MemoryItem:
+        """Persist ``item`` and return the stored value."""
         raise NotImplementedError
 
     def search(self, query: str, *, scope: str | None = None, limit: int = 10) -> list[MemoryItem]:
+        """Return at most ``limit`` items, most relevant first.
+
+        ``scope=None`` searches every scope; otherwise only items whose scope
+        equals ``scope`` are returned. Implementations document their relevance
+        rule and must order ties deterministically.
+        """
         raise NotImplementedError
 
 
 class SQLiteMemoryStore(MemoryStore):
+    """Rank literal substring matches by frequency, position, length, recency and id."""
+
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,19 +72,25 @@ class SQLiteMemoryStore(MemoryStore):
         return item
 
     def search(self, query: str, *, scope: str | None = None, limit: int = 10) -> list[MemoryItem]:
-        if not query.strip() or limit < 1:
+        query = query.strip()
+        if not query or limit < 1:
             return []
-        pattern = f"%{query.strip()}%"
-        sql = "SELECT * FROM memories WHERE content LIKE ?"
-        args: list[object] = [pattern]
-        if scope is not None:
-            sql += " AND scope = ?"
-            args.append(scope)
-        sql += " ORDER BY created_at DESC LIMIT ?"
-        args.append(limit)
+        sql = """
+            SELECT * FROM memories
+            WHERE (:scope IS NULL OR scope = :scope)
+              AND instr(lower(content), lower(:query)) > 0
+            ORDER BY occurrences(lower(content), lower(:query)) DESC,
+                     instr(lower(content), lower(:query)), char_count(content),
+                     created_at DESC, id
+            LIMIT :limit
+        """
         with closing(sqlite3.connect(self.path)) as db, db:
+            # Count literal, non-overlapping matches. Unlike SQLite length(),
+            # Python len() also counts text after an embedded NUL.
+            db.create_function("occurrences", 2, str.count, deterministic=True)
+            db.create_function("char_count", 1, len, deterministic=True)
             db.row_factory = sqlite3.Row
-            rows = db.execute(sql, args).fetchall()
+            rows = db.execute(sql, {"query": query, "scope": scope, "limit": limit}).fetchall()
         return [
             MemoryItem(
                 content=row["content"],

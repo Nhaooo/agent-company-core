@@ -11,7 +11,8 @@
 
 - Conformance fixtures for additional stores and providers.
 - Better event querying/filtering and richer CLI diagnostics.
-- Improve memory ranking and add an embedding-backed implementation.
+- Deterministic ranked SQLite memory search (done); add an optional
+  embedding-backed `MemoryStore` implementation.
 - Add operator authentication hooks around approval resolution.
 
 ## 0.3
